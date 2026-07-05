@@ -22,6 +22,7 @@ INDEX = VAULT / "_index"
 STALE_AFTER_DAYS = 30
 # Notes with at least this many dated append sections are compaction candidates.
 COMPACTION_APPEND_THRESHOLD = 10
+PREVIEW_CHAR_LIMIT = 4500
 DATED_SECTION_RE = re.compile(r"^#{2,3} \d{4}-\d{2}-\d{2}", re.MULTILINE)
 # Catalog kinds live on shelves and are indexed in library.md / gtd.md,
 # not in the concept MOCs.
@@ -105,9 +106,14 @@ def collect() -> list[dict]:
         fm, body = loaded
         fm["_path"] = str(p.relative_to(VAULT))
         fm["_appends"] = len(DATED_SECTION_RE.findall(body))
+        fm["_preview"] = _preview_body(body)
         fm.setdefault("id", p.stem)
         notes.append(fm)
     return notes
+
+
+def _preview_body(body: str) -> str:
+    return body.strip()[:PREVIEW_CHAR_LIMIT]
 
 
 def render_people(notes: list[dict]) -> str:

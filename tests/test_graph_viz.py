@@ -8,7 +8,14 @@ TODAY = date(2026, 7, 4)
 
 def test_build_graph_uses_reindex_notes_and_scopes_to_concepts():
     notes = [
-        {"id": "alpha", "type": "project", "updated": "2026-07-01", "_path": "notes/alpha.md", "_appends": 2},
+        {
+            "id": "alpha",
+            "type": "project",
+            "updated": "2026-07-01",
+            "_path": "notes/alpha.md",
+            "_appends": 2,
+            "_preview": "# Alpha\n\nBody",
+        },
         {"id": "beta", "type": "topic", "updated": "2026-06-01", "_path": "notes/beta.md"},
         {"id": "book-dune", "type": "ref", "kind": "book", "_path": "library/books/book-dune.md"},
         {"id": "chat", "type": "conversation", "_path": "conversations/chat.md"},
@@ -22,6 +29,8 @@ def test_build_graph_uses_reindex_notes_and_scopes_to_concepts():
     assert graph["stats"]["edges"] == 1
     assert {node["id"] for node in graph["nodes"]} == {"alpha", "beta"}
     assert graph["edges"] == [{"source": "alpha", "target": "beta"}]
+    alpha = next(node for node in graph["nodes"] if node["id"] == "alpha")
+    assert alpha["preview"] == "# Alpha\n\nBody"
 
 
 def test_build_graph_marks_health_overlay_fields():
@@ -53,4 +62,6 @@ def test_export_graph_writes_json_and_webgl_html(tmp_path):
     assert (tmp_path / "graph.json").exists()
     assert 'fetch("./graph.json")' in html
     assert "three@0.183.0" in html
+    assert "markdown-preview" in html
+    assert "function renderMarkdown" in html
     assert "obsidian://open" in html

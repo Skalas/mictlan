@@ -89,8 +89,8 @@ make graph-viz
 That writes `_index/graph-viz/graph.json` and `_index/graph-viz/index.html`
 inside the vault, then serves the WebGL viewer on localhost. The viewer scopes
 to concept notes only, colors by type, sizes by in-degree, fades stale notes,
-rings orphans in red, rings compaction candidates in amber, and opens notes
-through `obsidian://open`.
+marks orphans in red, marks compaction candidates in amber, previews note
+markdown, and opens notes through `obsidian://open`.
 
 ## Installation
 

@@ -74,6 +74,7 @@ def build_graph(
             "type": note.get("type"),
             "status": note.get("status") or "active",
             "path": note.get("_path") or f"notes/{slug}.md",
+            "preview": note.get("_preview") or "",
             "tags": note.get("tags") or [],
             "updated": str(note.get("updated") or "")[:10],
             "age_days": age,
@@ -265,6 +266,7 @@ HTML = r"""<!doctype html>
     .viewport {
       position: relative;
       min-width: 0;
+      overflow: hidden;
       background:
         radial-gradient(circle at 52% 46%, rgb(32 83 118 / 28%) 0, transparent 42%),
         radial-gradient(circle at 18% 84%, rgb(83 63 138 / 18%) 0, transparent 38%),
@@ -281,6 +283,53 @@ HTML = r"""<!doctype html>
     .kv { display: grid; grid-template-columns: 94px 1fr; gap: 8px 12px; margin-top: 16px; }
     .kv dt { margin: 0; color: var(--muted); font-size: 12px; }
     .kv dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+    .markdown-preview {
+      max-height: 360px;
+      overflow: auto;
+      margin-top: 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      background: #0b111a;
+      color: #dce7f5;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .markdown-preview h1,
+    .markdown-preview h2,
+    .markdown-preview h3 { margin: 12px 0 6px; color: var(--text); letter-spacing: 0; text-transform: none; }
+    .markdown-preview h1 { font-size: 18px; }
+    .markdown-preview h2 { font-size: 15px; }
+    .markdown-preview h3 { font-size: 13px; color: #cbd8e8; }
+    .markdown-preview p { margin: 8px 0; font-size: 13px; }
+    .markdown-preview ul { margin: 8px 0 8px 18px; padding: 0; }
+    .markdown-preview li { margin: 4px 0; font-size: 13px; }
+    .markdown-preview code {
+      border: 1px solid #2b3a50;
+      border-radius: 5px;
+      padding: 1px 5px;
+      background: #111a27;
+      color: #f2d28b;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+    .markdown-preview pre {
+      overflow: auto;
+      margin: 10px 0;
+      border: 1px solid #2b3a50;
+      border-radius: 7px;
+      padding: 10px;
+      background: #070c13;
+    }
+    .markdown-preview pre code { border: 0; padding: 0; background: transparent; color: #dce7f5; }
+    .markdown-preview .wikilink { color: #8fd4ff; font-weight: 650; }
+    .markdown-preview blockquote {
+      margin: 10px 0;
+      padding-left: 10px;
+      border-left: 3px solid #35506f;
+      color: #b6c5d8;
+    }
     .list { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
     .list button { width: 100%; text-align: left; overflow-wrap: anywhere; }
     @media (max-width: 980px) {
@@ -305,8 +354,8 @@ HTML = r"""<!doctype html>
       <div class="legend">
         <span class="muted">Size = in-degree</span>
         <span class="muted">Brightness = freshness</span>
-        <span class="muted">Red ring = orphan</span>
-        <span class="muted">Amber ring = compaction candidate</span>
+        <span class="muted">Red diamond = orphan</span>
+        <span class="muted">Amber diamond = compaction candidate</span>
       </div>
     </aside>
     <section class="viewport">
@@ -374,8 +423,8 @@ HTML = r"""<!doctype html>
 
     const nodeGroup = new THREE.Group();
     const edgeGroup = new THREE.Group();
-    const ringGroup = new THREE.Group();
-    scene.add(edgeGroup, nodeGroup, ringGroup);
+    const markerGroup = new THREE.Group();
+    scene.add(edgeGroup, nodeGroup, markerGroup);
     const labelLayer = document.createElement("div");
     labelLayer.style.position = "absolute";
     labelLayer.style.inset = "0";
@@ -403,7 +452,7 @@ HTML = r"""<!doctype html>
 
     function hydrateScene() {
       nodeGroup.clear();
-      ringGroup.clear();
+      markerGroup.clear();
       edgeGroup.clear();
       nodeMeshes.length = 0;
       nodeMeshByType.clear();
@@ -436,7 +485,7 @@ HTML = r"""<!doctype html>
         nodeMeshByType.set(type, mesh);
       }
       rebuildEdges();
-      rebuildRings();
+      rebuildMarkers();
       renderAttention();
       renderLabels();
     }
@@ -475,24 +524,25 @@ HTML = r"""<!doctype html>
       edgeGroup.add(new THREE.LineSegments(geometry, material));
     }
 
-    function rebuildRings() {
-      ringGroup.clear();
-      const ringGeometry = new THREE.TorusGeometry(1, 0.045, 8, 64);
-      for (const node of graph.nodes.filter((item) => visible(item) && (item.orphan || item.compaction || isRelated(item)))) {
+    function rebuildMarkers() {
+      markerGroup.clear();
+      const markerGeometry = new THREE.OctahedronGeometry(1, 0);
+      for (const node of graph.nodes.filter((item) => visible(item) && (item.orphan || item.compaction))) {
         const material = new THREE.MeshBasicMaterial({
           color: node.orphan ? "#ff4d5e" : node.compaction ? "#ffbf48" : "#ffffff",
           transparent: true,
-          opacity: isRelated(node) ? 0.95 : 0.82,
+          opacity: isRelated(node) ? 0.95 : 0.76,
           blending: THREE.AdditiveBlending,
           toneMapped: false,
         });
-        const ring = new THREE.Mesh(ringGeometry, material);
-        ring.position.copy(positionOf(node));
-        const radius = sizeOf(node) * 1.72;
-        ring.scale.set(radius, radius, radius);
-        ring.lookAt(camera.position);
-        ring.userData.billboard = true;
-        ringGroup.add(ring);
+        const marker = new THREE.Mesh(markerGeometry, material);
+        marker.position.copy(positionOf(node));
+        const offset = sizeOf(node) * 1.45;
+        marker.position.y += offset;
+        marker.position.z += offset * 0.55;
+        const markerSize = Math.max(1.2, sizeOf(node) * 0.45);
+        marker.scale.set(markerSize, markerSize, markerSize);
+        markerGroup.add(marker);
       }
     }
 
@@ -539,7 +589,7 @@ HTML = r"""<!doctype html>
       hovered = next;
       renderer.domElement.style.cursor = next ? "pointer" : "grab";
       rebuildEdges();
-      rebuildRings();
+      rebuildMarkers();
       renderLabels();
     });
     renderer.domElement.addEventListener("click", (event) => {
@@ -547,7 +597,7 @@ HTML = r"""<!doctype html>
       selected = node?.id || null;
       renderDetails(node);
       rebuildEdges();
-      rebuildRings();
+      rebuildMarkers();
       hydrateScene();
       if (node) flyTo(node);
     });
@@ -636,8 +686,112 @@ HTML = r"""<!doctype html>
           <dt>appends</dt><dd>${node.appends}</dd>
           <dt>health</dt><dd>${node.orphan ? "orphan" : node.compaction ? "compaction candidate" : "connected"}</dd>
         </dl>
+        <h2>Markdown</h2>
+        <div class="markdown-preview">${renderMarkdown(node.preview || "_No body content._")}</div>
       `;
       document.getElementById("openNote").addEventListener("click", () => openObsidian(node));
+    }
+
+    function renderMarkdown(markdown) {
+      const lines = String(markdown).replace(/\r\n?/g, "\n").split("\n");
+      const out = [];
+      let listOpen = false;
+      let quoteOpen = false;
+      let codeOpen = false;
+      let paragraph = [];
+
+      function flushParagraph() {
+        if (!paragraph.length) return;
+        out.push(`<p>${renderInline(paragraph.join(" "))}</p>`);
+        paragraph = [];
+      }
+      function closeList() {
+        if (listOpen) {
+          out.push("</ul>");
+          listOpen = false;
+        }
+      }
+      function closeQuote() {
+        if (quoteOpen) {
+          out.push("</blockquote>");
+          quoteOpen = false;
+        }
+      }
+
+      for (const rawLine of lines) {
+        const line = rawLine.trimEnd();
+        if (line.startsWith("```") || line.startsWith("~~~")) {
+          flushParagraph();
+          closeList();
+          closeQuote();
+          if (codeOpen) {
+            out.push("</code></pre>");
+            codeOpen = false;
+          } else {
+            out.push("<pre><code>");
+            codeOpen = true;
+          }
+          continue;
+        }
+        if (codeOpen) {
+          out.push(`${escapeHtml(line)}\n`);
+          continue;
+        }
+        if (!line.trim()) {
+          flushParagraph();
+          closeList();
+          closeQuote();
+          continue;
+        }
+        const heading = /^(#{1,3})\s+(.+)$/.exec(line);
+        if (heading) {
+          flushParagraph();
+          closeList();
+          closeQuote();
+          out.push(`<h${heading[1].length}>${renderInline(heading[2])}</h${heading[1].length}>`);
+          continue;
+        }
+        const item = /^[-*]\s+(.+)$/.exec(line);
+        if (item) {
+          flushParagraph();
+          closeQuote();
+          if (!listOpen) {
+            out.push("<ul>");
+            listOpen = true;
+          }
+          out.push(`<li>${renderInline(item[1])}</li>`);
+          continue;
+        }
+        const quote = /^>\s?(.+)$/.exec(line);
+        if (quote) {
+          flushParagraph();
+          closeList();
+          if (!quoteOpen) {
+            out.push("<blockquote>");
+            quoteOpen = true;
+          }
+          out.push(`<p>${renderInline(quote[1])}</p>`);
+          continue;
+        }
+        closeList();
+        closeQuote();
+        paragraph.push(line.trim());
+      }
+      flushParagraph();
+      closeList();
+      closeQuote();
+      if (codeOpen) out.push("</code></pre>");
+      return out.join("");
+    }
+
+    function renderInline(value) {
+      return escapeHtml(value)
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g, (_match, target, label) => {
+          return `<span class="wikilink">${label || target}</span>`;
+        })
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*]+)\*/g, "<em>$1</em>");
     }
 
     function renderAttention() {
@@ -686,10 +840,7 @@ HTML = r"""<!doctype html>
     function animate() {
       requestAnimationFrame(animate);
       controls.update();
-      for (const child of ringGroup.children) {
-        if (child.userData.billboard) child.lookAt(camera.position);
-      }
-      renderLabels();
+            renderLabels();
       composer.render();
     }
 
