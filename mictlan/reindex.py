@@ -102,8 +102,9 @@ def collect() -> list[dict]:
         loaded = load_note(p)
         if not loaded:
             continue
-        fm, _ = loaded
+        fm, body = loaded
         fm["_path"] = str(p.relative_to(VAULT))
+        fm["_appends"] = len(DATED_SECTION_RE.findall(body))
         fm.setdefault("id", p.stem)
         notes.append(fm)
     return notes
@@ -317,6 +318,8 @@ def render_tags(notes: list[dict]) -> str:
 def main() -> int:
     outgoing = sync_links()
     notes = collect()
+    from mictlan.graph_viz import export_graph
+
     (INDEX / "people.md").write_text(render_people(notes), encoding="utf-8")
     (INDEX / "projects.md").write_text(render_projects(notes), encoding="utf-8")
     (INDEX / "topics.md").write_text(render_topics(notes), encoding="utf-8")
@@ -325,6 +328,7 @@ def main() -> int:
     (INDEX / "library.md").write_text(render_library(notes), encoding="utf-8")
     (INDEX / "gtd.md").write_text(render_gtd(notes), encoding="utf-8")
     (INDEX / "health.md").write_text(render_health(notes, outgoing), encoding="utf-8")
+    export_graph(notes, outgoing, INDEX / "graph-viz", vault_name=VAULT.name)
     print(f"reindexed {len(notes)} notes")
     return 0
 

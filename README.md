@@ -76,6 +76,22 @@ by brain-MCP and read at every run:
 
 Edit the file, bump its version → every agent inherits it on its next run.
 
+## Graph viewer
+
+Obsidian's graph is useful as a smoke signal, but not as a working map. Mictlán
+exports a concept-graph viewer during reindex, using the same frontmatter
+`links:` data as the MOCs so the picture cannot drift from the engine:
+
+```bash
+make graph-viz
+```
+
+That writes `_index/graph-viz/graph.json` and `_index/graph-viz/index.html`
+inside the vault, then serves the WebGL viewer on localhost. The viewer scopes
+to concept notes only, colors by type, sizes by in-degree, fades stale notes,
+rings orphans in red, rings compaction candidates in amber, and opens notes
+through `obsidian://open`.
+
 ## Installation
 
 Prereqs: [`uv`](https://docs.astral.sh/uv/) and `git`. Set `MICTLAN_VAULT` if your

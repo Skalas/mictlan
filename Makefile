@@ -4,13 +4,14 @@ CLAUDE_CMDS    ?= $(HOME)/.claude/commands
 HERMES_SCRIPTS ?= $(HOME)/.hermes/scripts
 REPO_PATH      ?= $(HOME)/github/skalas/mictlan
 
-.PHONY: help install install-hermes link-skill deploy-mini test check compile-check
+.PHONY: help install install-hermes link-skill deploy-mini test check compile-check graph-viz
 
 help:
 	@echo "mictlan — install targets:"
 	@echo "  make install           Claude Code (laptop): uv sync + link the /dream skill"
 	@echo "  make install-hermes    Hermes (Mac Mini): uv sync + symlink dream_cycle.py"
 	@echo "  make deploy-mini       ssh the mini, git pull, reinstall Hermes there"
+	@echo "  make graph-viz         export + serve the WebGL vault graph viewer"
 	@echo "  make test / make check"
 
 # Claude Code (laptop): engine + the /dream skill.
@@ -39,6 +40,9 @@ deploy-mini:
 
 test:
 	uv run --extra dev pytest -q
+
+graph-viz:
+	uv run python -m mictlan.graph_viz --vault "$(VAULT)" --serve --open
 
 # The real gate — same three checks CI runs.
 check:
