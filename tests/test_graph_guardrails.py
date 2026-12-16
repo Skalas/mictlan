@@ -155,6 +155,7 @@ def test_pending_drops_slugs_with_journal_disposition(tmp_path, monkeypatch, cap
         encoding="utf-8")
     monkeypatch.setattr(pending, "NOTES_DIR", str(tmp_path / "notes"))
     monkeypatch.setattr(pending, "DREAMS_DIR", str(dreams))
+    monkeypatch.setattr(pending, "INBOX_DIR", str(tmp_path / "inbox"))
     monkeypatch.setattr(sys, "argv", ["pending"])
     pending.main()
     import json as _json

@@ -47,7 +47,7 @@ mictlan/                 the engine — generic, installed once
 ├─ analyzer.py            vault I/O + idempotent apply path + digest prompts
 ├─ orchestrate.py        prepare / apply proposals
 ├─ lint.py               proposal lint (wikilink resolvability, dating)
-├─ pending.py            aggregate still-pending proposals across journals
+├─ pending.py            aggregate still-pending proposals (journals) + held appends (sink)
 ├─ reindex.py            regenerate MOCs + sync frontmatter links:
 ├─ validate.py           schema conformance
 └─ stagers/              one per source (claude_code, claude_web, cursor, …)

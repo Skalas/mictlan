@@ -164,3 +164,74 @@ def test_persist_review_merges_same_day_instead_of_clobbering(tmp_path):
     _persist_review(tmp_path, "2026-07-03", r2)
     payload = json.loads((tmp_path / "held-2026-07-03.json").read_text(encoding="utf-8"))
     assert len(payload["held_appends"]) == 2
+
+
+# ---------- alias routing ----------
+
+ALIASES = {"nimbus": "atlas-core", "atlas": "atlas-core", "big party": "wedding", "wedding": "party"}
+
+
+def test_alias_routes_to_note_with_its_own_marker():
+    prop = _envelope(appends=[_append("nimbus"), _append("Atlas")])
+    applied, held = bridge_safe_appends(prop, {"atlas-core"}, _is_guardrailed, ALIASES)
+    assert not held
+    assert [a.target_slug for a in applied] == ["atlas-core", "atlas-core"]
+    assert [a.source_id for a in applied] == ["2026-07-03-nimbus", "2026-07-03-Atlas"]
+
+
+def test_exact_slug_wins_over_alias():
+    applied, _ = bridge_safe_appends(
+        _envelope(appends=[_append("zeta")]), {"zeta", "other"}, _is_guardrailed, {"zeta": "other"}
+    )
+    assert applied[0].target_slug == "zeta" and applied[0].source_id == "2026-07-03"
+
+
+def test_guardrail_checked_on_both_sides_of_the_alias():
+    prop = _envelope(appends=[_append("big party"), _append("wedding")])
+    applied, held = bridge_safe_appends(
+        prop, existing_slugs={"party"}, is_guardrailed=_is_guardrailed, aliases=ALIASES
+    )
+    assert not applied and len(held) == 2
+
+
+def test_redirected_and_direct_appends_same_day_both_land_once(tmp_path, monkeypatch):
+    import mictlan.analyzer as analyzer
+
+    for name in ("VAULT", "NOTES", "CONVERSATIONS", "STATE_PATH", "RECIPE_PATH"):
+        monkeypatch.setattr(analyzer, name, getattr(analyzer, name))  # restore after bind
+    note = tmp_path / "notes" / "atlas-core.md"
+    note.parent.mkdir()
+    note.write_text("---\nid: atlas-core\naliases: [Nimbus]\n---\n\n# Atlas\n", encoding="utf-8")
+    analyzer.bind_vault(tmp_path)
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    via_alias = _append("nimbus").model_copy(update={"content": "from alias"})
+    direct = _append("atlas-core").model_copy(update={"content": "from slug"})
+    (inbox / "hermes-2026-07-03.json").write_text(
+        _envelope(appends=[via_alias, direct]).model_dump_json(), encoding="utf-8"
+    )
+    result = drain(
+        inbox, AGENTS, analyzer.list_existing_slugs(), _is_guardrailed,
+        aliases=analyzer.unique_aliases(analyzer.NOTES),
+    )
+    assert result.redirected == ["nimbus -> atlas-core"]
+    analyzer.apply(result.graph_update, today="2026-07-04")
+    analyzer.apply(result.graph_update, today="2026-07-04")  # idempotent re-run
+    text = note.read_text(encoding="utf-8")
+    assert text.count("from alias") == 1 and text.count("from slug") == 1
+
+
+def test_alias_shared_by_two_notes_is_not_routable(tmp_path):
+    from mictlan.analyzer import unique_aliases
+
+    (tmp_path / "gala.md").write_text("---\naliases: [Gala 2027, Fiesta]\n---\nx\n", encoding="utf-8")
+    (tmp_path / "gala-2027.md").write_text("---\naliases: [gala 2027]\n---\nx\n", encoding="utf-8")
+    assert unique_aliases(tmp_path) == {"fiesta": "gala"}
+
+
+def test_proposed_node_matching_an_alias_folds():
+    from mictlan.proposals import resolve_nodes
+
+    env = _envelope(nodes=[NodeProposal(name="Nimbus", slug="nimbus", type=NoteType.project)])
+    backlog = resolve_nodes([env], {"atlas-core"}, aliases=ALIASES)
+    assert [n.resolves_to_existing for n in backlog.fold] == ["atlas-core"]

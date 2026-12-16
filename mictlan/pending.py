@@ -7,6 +7,10 @@ and "Proposed new note stubs", drops anything that now resolves to a real note
 (direct slug or `<slug>-cafe` / de-hyphenated alias forms), and emits the
 leftovers — the backlog a human still has to approve.
 
+Also reports every append still parked in the sink's ``held-<date>.json`` files.
+Those files are append-only history, so an item leaves the list only when the human
+records it under that file's ``dispositions`` key, or its text is already in a note.
+
 Intended to be called at the start of the interactive `/dream` backlog-review
 step so no proposal is silently parked forever. Output is JSON on stdout.
 
@@ -15,14 +19,21 @@ step so no proposal is silently parked forever. Output is JSON on stdout.
 """
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
 import sys
+from pathlib import Path
 
-from mictlan.paths import VAULT
+from mictlan.analyzer import unique_aliases
+from mictlan.paths import INBOX, VAULT
+from mictlan.proposals import resolve_slug
+
 NOTES_DIR = os.path.join(VAULT, "notes")
 DREAMS_DIR = os.path.join(VAULT, "dreams")
+INBOX_DIR = str(INBOX)
+PREVIEW_CHARS = 160
 
 SECTION_HEADERS = ("Held for review", "Proposed new note stubs")
 
@@ -30,7 +41,7 @@ SECTION_HEADERS = ("Held for review", "Proposed new note stubs")
 # a terminal disposition (folded / rejected / created) is settled — drop it from
 # the pending backlog forever. "deferred" keeps it pending on purpose.
 DISPOSITION_PATTERN = re.compile(
-    r"`([a-z0-9][a-z0-9-]+)`.*?→\s*(created|folded|rejected)", re.I)
+    r"`([a-z0-9][a-z0-9-]+)`.*?→\s*\**(created|folded|rejected)", re.I)
 
 # slug-bearing patterns inside a proposal line
 SLUG_PATTERNS = [
@@ -65,10 +76,41 @@ def is_covered(slug, slugs, dehyph):
 
 
 def extract_section(text, header):
-    pat = re.compile(r"^##\s+" + re.escape(header) + r".*?$(.*?)(?=^##\s|\Z)",
+    pat = re.compile(r"^###?\s+" + re.escape(header) + r".*?$(.*?)(?=^##\s|\Z)",
                      re.S | re.M)
     m = pat.search(text)
     return m.group(1) if m else ""
+
+
+def _squash(text):
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def held_appends(slugs, aliases):
+    """Held appends with no recorded disposition and no trace in the notes."""
+    corpus = "\n".join(
+        _squash(Path(p).read_text(encoding="utf-8", errors="ignore"))
+        for p in glob.glob(os.path.join(NOTES_DIR, "*.md")))
+    out = {}
+    for path in sorted(glob.glob(os.path.join(INBOX_DIR, "held-*.json"))):
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        settled = payload.get("dispositions") or {}
+        for a in payload.get("held_appends", []):
+            slug, content = a["target_slug"], a["content"]
+            key = f"{slug}@{a['section_date']}"
+            digest = hashlib.sha1(f"{key}\n{content}".encode("utf-8")).hexdigest()[:8]
+            # `slug@date` is the form already used by hand in older held files.
+            if key in settled or digest in settled or _squash(content) in corpus:
+                out.pop(digest, None)
+                continue
+            target = resolve_slug(slug, slugs, aliases)
+            out[digest] = {
+                "id": digest, "slug": slug, "date": a["section_date"],
+                "resolves_to": target, "durable": bool(a.get("durable")),
+                "guardrail_hit": bool(a.get("guardrail_hit")),
+                "file": os.path.basename(path),
+                "preview": _squash(content)[:PREVIEW_CHARS]}
+    return sorted(out.values(), key=lambda r: (r["date"], r["slug"]))
 
 
 def main():
@@ -77,6 +119,7 @@ def main():
     args = ap.parse_args()
 
     slugs, dehyph = existing_slugs()
+    aliases = unique_aliases(Path(NOTES_DIR))
     pending = {}  # slug -> {type, times_seen, first_seen, last_seen}
 
     # First pass: collect settled dispositions across the full journal history
@@ -99,7 +142,7 @@ def main():
                 for pat in SLUG_PATTERNS:
                     for slug in pat.findall(line):
                         s = slug.lower()
-                        if s in NOISE or s in settled or is_covered(s, slugs, dehyph):
+                        if s in NOISE or s in settled or s in aliases or is_covered(s, slugs, dehyph):
                             continue
                         tm = TYPE_PATTERN.search(line)
                         rec = pending.setdefault(
@@ -112,7 +155,11 @@ def main():
 
     out = sorted(pending.values(),
                  key=lambda r: (-r["times_seen"], r["slug"]))
-    json.dump({"pending_count": len(out), "pending": out},
+    held = held_appends(slugs, aliases)
+    if args.since:
+        held = [h for h in held if h["date"] >= args.since]
+    json.dump({"pending_count": len(out), "pending": out,
+               "held_count": len(held), "held": held},
               sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
 
