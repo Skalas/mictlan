@@ -1,13 +1,13 @@
 ---
 name: dream
-description: "Nightly consolidation pass: stage new Claude Code + Claude web sessions, auto-apply safe appends to existing notes, propose new connections, write a dream journal. Designed to run both interactively (manual) and headless (launchd 3am)."
+description: "Run the Mictlan dream cycle: stage Claude Code, Claude web, Cursor, Codex, and ChatGPT conversations; apply safe appends; propose connections; and write a dream journal. Use when the user invokes /dream in Claude Code, $dream in Codex, or asks to run the nightly consolidation pass. Supports interactive and headless launchd execution."
 ---
 
 You are running the **dream cycle** — the vault's sleep-pass that turns the day's conversations into durable knowledge.
 
 This command works in two modes:
 
-- **Interactive** (user typed `/dream`) — pause on risky decisions, confirm before applying.
+- **Interactive** (user invoked `/dream` or `$dream`) — pause on risky decisions, confirm before applying.
 - **Headless** (invoked via `claude -p "/dream"` from launchd) — never pause; auto-apply what's safe, park risky decisions in the dream journal for morning review.
 
 Detect mode by inspecting the conversation context: if there's no prior user turn beyond the slash invocation, treat as headless.
@@ -93,25 +93,54 @@ Pull new conversations from each source. Each stager is idempotent and uses `_sy
 
 Default lookback window:
 
-- `SINCE` = today − 7 days (ISO date). Overlap with prior runs is fine; the ledger dedups.
+- `SINCE` = the earlier of (last dream journal's date − 1 day) and (today − 7 days). Starting from the last journal means a gap between dreams never drops sessions; there is no nightly prep job to stage them in advance. Overlap with prior runs is fine; the ledger dedups.
 - `LIMIT` = 200 (safety cap).
 
+Claude Code transcripts are kept 365 days (`cleanupPeriodDays` in `~/.claude/settings.json`), so a gap between dreams is recoverable as long as it stays under a year.
+
 ```bash
+LAST=$(ls dreams/ 2>/dev/null | sed -n 's/^\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)\.md$/\1/p' | sort | tail -1)
 SINCE=$(date -v-7d +%Y-%m-%d)
+if [[ -n "$LAST" ]]; then
+  FROM_LAST=$(date -j -v-1d -f %Y-%m-%d "$LAST" +%Y-%m-%d)
+  [[ "$FROM_LAST" < "$SINCE" ]] && SINCE=$FROM_LAST
+fi
 uv run --project ~/github/skalas/mictlan python -m mictlan.stagers.claude_code --since "$SINCE" --limit 200
 uv run --project ~/github/skalas/mictlan --with playwright python -m mictlan.stagers.fetch_claude_web --since "$SINCE" --limit 200
 uv run --project ~/github/skalas/mictlan python -m mictlan.stagers.cursor --since "$SINCE" --limit 200
+uv run --project ~/github/skalas/mictlan python -m mictlan.stagers.codex_code --since "$SINCE" --limit 200
+uv run --project ~/github/skalas/mictlan --extra web python -m mictlan.stagers.fetch_chatgpt_web --since "$SINCE" --limit 200
 ```
 
-Cursor sessions (`~/.cursor/projects/*/agent-transcripts/`) stage into `staging/cursor-code/` with source `cursor-jsonl`. Same downstream pipeline as Claude Code — pure parsing, no LLM calls or vault writes. The stager is idempotent against the sharded ledger (`processed/<host>.json`, unioned with the legacy `processed.json`).
+Cursor sessions (`~/.cursor/projects/*/agent-transcripts/`) stage into `staging/cursor-code/` with source `cursor-jsonl`. Codex rollouts (`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`) stage into `staging/codex-code/` with source `codex-jsonl`. ChatGPT web fetch stages into `staging/chatgpt-web/` with source `chatgpt-web`. Same downstream pipeline as Claude Code — pure parsing (Codex) or Playwright-backed API fetch (ChatGPT), no LLM calls or vault writes in the stagers. The stagers are idempotent against the sharded ledger (`processed/<host>.json`, unioned with the legacy `processed.json`).
 
 The web side now uses `fetch_claude_web.py` — a Playwright + cookie-persisted scraper that pulls directly from claude.ai. No manual export needed. Cookies live at `~/.mictlan/claude-web-cookies.json` (outside the synced vault, `0600`); if they've expired the script exits non-zero and you must run a one-time interactive `--login` (interactive mode: prompt the user; headless: skip web and note `claude_web_login_required` in the dream journal).
+
+ChatGPT web uses `fetch_chatgpt_web.py` with a persistent profile at `~/.mictlan/chatgpt-web-browser` (also outside the vault). Normal runs are headless and derive API headers from `/api/auth/session` in memory; only `--login` opens a visible browser. If auth fails, note `chatgpt_web_login_required` in the dream journal and skip that source for the run.
+
+**ChatGPT historical backfill** is separate from nightly Dream. Dream stays on the 7-day incremental path above. For one-time or catch-up ingestion of the full sidebar history, run the backfill stager manually (repeat until `remaining_candidates_lower_bound=0`):
+
+```bash
+uv run --project ~/github/skalas/mictlan --extra web python -m mictlan.stagers.fetch_chatgpt_web --backfill --dry-run
+uv run --project ~/github/skalas/mictlan --extra web python -m mictlan.stagers.fetch_chatgpt_web --backfill --batch-size 100
+uv run --project ~/github/skalas/mictlan --extra web python -m mictlan.stagers.fetch_chatgpt_web --backfill --include-archived --include-starred
+```
+
+Backfill paginates summary pages (active, plus `--include-archived` / `--include-starred`
+when requested), skips IDs already staged, ledgered, or recorded in
+`_terminal_skip.json`, and stops after `--batch-size` *new* successful stages per
+run (default 100). Trivial conversations are written to that manifest so later
+runs do not detail-fetch them again. Errors remain retryable and still appear in
+`remaining_candidates_lower_bound`. Detail fetches per run are capped by
+`--max-detail-attempts` (default 3× batch size). Resume needs no offset
+checkpoint — re-run the same command and staging + ledger + terminal manifest
+enforce idempotency.
 
 The legacy export-based stager (`stage_claude_web.py --src <path>`) is still available for one-off backfills from a downloaded export, but it's no longer the default — fetch is.
 
 For first-time / bootstrap runs (backlog larger than 7 days), the user invokes `/dream` with an explicit window — e.g., "`/dream since=2026-04-01`" — and you pass that through as `--since`. Never default to "no cutoff."
 
-Capture the counts of newly-staged items per source (code, web, cursor). If all three return zero, you can skip Steps 2–5 and jump to the REM pass (Step 6) — there may still be unlinked entities to surface from earlier appends.
+Capture the counts of newly-staged items per source (code, web, cursor, codex, chatgpt). If all five return zero, you can skip Steps 2–5 and jump to the REM pass (Step 6) — there may still be unlinked entities to surface from earlier appends.
 
 ## Step 1.5: Archive subagent transcripts
 

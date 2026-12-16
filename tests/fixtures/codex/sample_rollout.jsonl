@@ -1,0 +1,13 @@
+{"timestamp":"2026-06-01T10:00:00.000Z","type":"session_meta","payload":{"id":"019aaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","timestamp":"2026-06-01T10:00:00.000Z","cwd":"/tmp/demo-project","originator":"codex-tui","model_provider":"openai","base_instructions":{"text":"SECRET developer system prompt — must not appear in staging."}}}
+{"timestamp":"2026-06-01T10:00:01.000Z","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"developer-only sandbox permissions"}]}}
+{"timestamp":"2026-06-01T10:00:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"How should we structure the ingestion module?"}]}}
+{"timestamp":"2026-06-01T10:00:03.000Z","type":"response_item","payload":{"type":"reasoning","id":"rs_test","summary":[],"encrypted_content":"hidden-reasoning-blob"}}
+{"timestamp":"2026-06-01T10:00:04.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Keep provider parsing inside stagers and emit normalized conversation units downstream."}],"phase":"commentary"}}
+{"timestamp":"2026-06-01T10:00:05.000Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"ls\"}","call_id":"call_1"}}
+{"timestamp":"2026-06-01T10:00:06.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":"file_a.py\nfile_b.py"}}
+{"timestamp":"2026-06-01T10:00:07.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"What about ledger idempotency for codex-jsonl?"}]}}
+{"timestamp":"2026-06-01T10:00:08.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Use the first eight hex chars of the rollout session UUID, matching orchestrate shortid."}],"phase":"final"}}
+{"timestamp":"2026-06-01T10:00:09.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"And failure modes when the upstream schema drifts?"}]}}
+{"timestamp":"2026-06-01T10:00:10.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Fail closed with a schema error and never stage partial conversations."}],"phase":"final"}}
+{"timestamp":"2026-06-01T10:00:11.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-1","last_agent_message":"Done."}}
+{"timestamp":"2026-06-01T10:00:12.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"trailing malformed

@@ -24,3 +24,9 @@ proposed/
 .cursor/rules/codebase-memory.mdc
 # metate reviewer agents are installed tooling (source: metate repo)
 .cursor/agents/metate-*.md
+# metate release plan (aftercare → ship)
+.metate/release.json
+# metate autonomous implementer permission (personal, per-developer)
+.claude/settings.local.json
+# metate DoD ledger (per-sprint; start overwrites)
+.metate/dod.json

@@ -612,7 +612,14 @@ def list_existing_aliases() -> dict[str, str]:
             if not loaded:
                 continue
             fm, _ = loaded
-            for a in fm.get("aliases") or []:
-                out[a.lower()] = p.stem
+            aliases = fm.get("aliases") or []
+            if isinstance(aliases, str):
+                aliases = [aliases]
+            for a in aliases:
+                if isinstance(a, dict):
+                    # `- Title: Subtitle` in YAML parses as a mapping, not a string.
+                    a = next(iter(a), None)
+                if isinstance(a, str):
+                    out[a.lower()] = p.stem
             out[p.stem.replace("-", " ")] = p.stem
     return out

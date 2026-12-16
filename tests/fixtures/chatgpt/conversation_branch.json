@@ -1,0 +1,114 @@
+{
+  "conversation_id": "conv-redact-1111-2222-3333-444455556666",
+  "title": "Synthetic branch conversation",
+  "create_time": 1717200000.0,
+  "update_time": 1717203600.0,
+  "current_node": "assistant-d",
+  "mapping": {
+    "root": {
+      "id": "root",
+      "parent": null,
+      "children": ["user-a", "user-a-edited"],
+      "message": {
+        "id": "root",
+        "author": {"role": "system"},
+        "content": {"content_type": "text", "parts": [""]},
+        "create_time": 1717200000.0
+      }
+    },
+    "user-a": {
+      "id": "user-a",
+      "parent": "root",
+      "children": ["assistant-a"],
+      "message": {
+        "id": "user-a",
+        "author": {"role": "user"},
+        "content": {"content_type": "text", "parts": ["ignored inactive branch prompt"]},
+        "create_time": 1717200100.0
+      }
+    },
+    "assistant-a": {
+      "id": "assistant-a",
+      "parent": "user-a",
+      "children": [],
+      "message": {
+        "id": "assistant-a",
+        "author": {"role": "assistant"},
+        "content": {"content_type": "text", "parts": ["inactive regenerated answer"]},
+        "create_time": 1717200300.0
+      }
+    },
+    "user-a-edited": {
+      "id": "user-a-edited",
+      "parent": "root",
+      "children": ["assistant-b"],
+      "message": {
+        "id": "user-a-edited",
+        "author": {"role": "user"},
+        "content": {"content_type": "text", "parts": ["How do we ingest ChatGPT web conversations safely?"]},
+        "create_time": 1717200200.0
+      }
+    },
+    "assistant-b": {
+      "id": "assistant-b",
+      "parent": "user-a-edited",
+      "children": ["user-b"],
+      "message": {
+        "id": "assistant-b",
+        "author": {"role": "assistant"},
+        "content": {"content_type": "text", "parts": ["Use Playwright auth and walk current_node back to the root."]},
+        "create_time": 1717200400.0
+      }
+    },
+    "user-b": {
+      "id": "user-b",
+      "parent": "assistant-b",
+      "children": ["assistant-c"],
+      "message": {
+        "id": "user-b",
+        "author": {"role": "user"},
+        "content": {"content_type": "text", "parts": ["What about attachments and hidden reasoning?"]},
+        "create_time": 1717200500.0
+      }
+    },
+    "assistant-c": {
+      "id": "assistant-c",
+      "parent": "user-b",
+      "children": ["user-c"],
+      "message": {
+        "id": "assistant-c",
+        "author": {"role": "assistant"},
+        "content": {
+          "content_type": "text",
+          "parts": [
+            "Record unsupported content types as metadata only.",
+            {"content_type": "image_asset_pointer", "asset_pointer": "file-service://redacted-image"}
+          ]
+        },
+        "create_time": 1717200600.0
+      }
+    },
+    "user-c": {
+      "id": "user-c",
+      "parent": "assistant-c",
+      "children": ["assistant-d"],
+      "message": {
+        "id": "user-c",
+        "author": {"role": "user"},
+        "content": {"content_type": "text", "parts": ["And schema drift on list/detail endpoints?"]},
+        "create_time": 1717200700.0
+      }
+    },
+    "assistant-d": {
+      "id": "assistant-d",
+      "parent": "user-c",
+      "children": [],
+      "message": {
+        "id": "assistant-d",
+        "author": {"role": "assistant"},
+        "content": {"content_type": "text", "parts": ["Validate list and detail payloads against the maintained contract."]},
+        "create_time": 1717200800.0
+      }
+    }
+  }
+}

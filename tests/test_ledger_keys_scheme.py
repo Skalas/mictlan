@@ -19,3 +19,13 @@ def test_claude_jsonl_agent_ids_keep_disambiguating_length():
 
 def test_cursor_key_is_first_8():
     assert ledger_key("cursor-jsonl", "25075591-aa74-40ba") == "cursor-jsonl:25075591"
+
+
+def test_codex_key_matches_stager_skip():
+    sid = "019e1921-376a-7611-bb02-3a431a91a0d0"
+    assert ledger_key("codex-jsonl", sid) == f"codex-jsonl:{sid.replace('-', '')[:8]}"
+
+
+def test_chatgpt_web_key_matches_stager_skip():
+    cid = "abc12345-6789-4def-9012-3456789abcde"
+    assert ledger_key("chatgpt-web", cid) == f"chatgpt-web:{cid.replace('-', '')[:8]}"

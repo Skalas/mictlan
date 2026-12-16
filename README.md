@@ -10,7 +10,8 @@ agent ecosystem. One engine, many thin per-agent adapters, one Obsidian Vault
 (SSOT) served read-only by [`brain-mcp`](https://github.com/Skalas/brain-mcp).
 
 Before `mictlan`, the dreaming code was scattered across the vault
-(`_system/scripts/`), claude config (`~/.claude/commands/dream.md`), the Mac Mini
+(`_system/scripts/`), agent config (`~/.claude/commands/dream.md` and
+`~/.codex/skills/dream/`), the Mac Mini
 (Hermes `dream_cycle.py`), and an OpenClaw bundle — three agents drifting apart,
 with the shared policy enforced by hand. `mictlan` is the one home. See
 [`docs/adr/0001`](docs/adr/0001-centralize-dreaming-mictlan.md).
@@ -50,7 +51,7 @@ mictlan/                 the engine — generic, installed once
 ├─ pending.py            aggregate still-pending proposals across journals
 ├─ reindex.py            regenerate MOCs + sync frontmatter links:
 ├─ validate.py           schema conformance
-└─ stagers/              one per source (claude_code, claude_web, cursor, …)
+└─ stagers/              one per source (claude_code, claude_web, cursor, codex_code, chatgpt_web, …)
 
 adapters/                  thin per-agent: discover + parse → emit DreamProposal
 ├─ claude_code/           (uses skills/dream)
@@ -103,19 +104,23 @@ vault isn't at `~/Documents/Obsidian Vault`.
 git clone git@github.com:Skalas/mictlan.git ~/github/skalas/mictlan && ~/github/skalas/mictlan/install.sh
 ```
 
-Installs the engine (`uv sync`) and links the `/dream` skill into Claude Code. Then type `/dream`.
+Installs the engine (`uv sync`) and links the same Dream skill into Claude Code
+and Codex. Use `/dream` in Claude Code or `$dream` in a new Codex session.
 
 ### Per agent harness
 
 Each harness installs the same engine; only the entry point differs.
 
-**Claude Code** (laptop) — engine + the `/dream` skill:
+**Claude Code + Codex** (laptop) — engine + the shared Dream skill:
 
 ```bash
 cd ~/github/skalas/mictlan && make install
 ```
 
-Symlinks `~/.claude/commands/dream.md` → the repo (repo stays the source of truth). The skill's steps call the engine as `uv run --project ~/github/skalas/mictlan python -m mictlan.*`.
+Symlinks `~/.claude/commands/dream.md` and `~/.codex/skills/dream` to the
+same repo-owned skill source. Claude Code exposes it as `/dream`; Codex exposes
+it as `$dream` after starting a new session. The skill's steps call the engine
+as `uv run --project ~/github/skalas/mictlan python -m mictlan.*`.
 
 **Hermes** (Mac Mini) — its `dream_cycle.py` imports `mictlan`, so the package must be installed on the mini:
 
@@ -139,6 +144,65 @@ uv run --project ~/github/skalas/mictlan python ~/.hermes/scripts/dream_cycle.py
 make deploy-mini      # ssh the mini → git pull → make install-hermes
 make test             # uv run --extra dev pytest
 ```
+
+### OpenAI ingestion (Codex + ChatGPT web)
+
+Codex rollout sessions and ChatGPT web conversations stage into the same digest
+pipeline as Claude Code, Claude Web, and Cursor.
+
+**Codex** reads local rollout JSONL (no network):
+
+```bash
+uv run --project ~/github/skalas/mictlan python -m mictlan.stagers.codex_code --since 2026-05-01 --limit 50
+```
+
+Sessions live under `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` and stage to
+`_system/ingestion/staging/codex-code/` with source `codex-jsonl`.
+
+**ChatGPT web** uses a persistent Playwright profile (never stored in the vault):
+
+```bash
+uv sync --extra web
+uv run --extra web playwright install chromium
+uv run --extra web python -m mictlan.stagers.fetch_chatgpt_web --login   # one-time
+uv run --extra web python -m mictlan.stagers.fetch_chatgpt_web --since 2026-05-01 --limit 50
+uv run --extra web python -m mictlan.stagers.fetch_chatgpt_web --dry-run
+```
+
+Browser state: `~/.mictlan/chatgpt-web-browser` (owner-only). Normal collection runs
+headlessly: the collector reads `/api/auth/session` through the persistent
+profile and keeps derived `authorization` / `chatgpt-account-id` headers in
+process memory only. Those values are never logged, staged, or persisted
+separately. Use `--login` once to open a visible browser and refresh the saved
+profile when auth expires.
+Auth or schema failures stop collection with a re-login or contract-update
+message; partial conversations are never staged.
+
+**Nightly / Dream** uses the incremental path (`--since` + `--limit`) over the
+last 7 days. For **historical backfill**, paginate the full sidebar inventory
+and stage a fixed number of *new* conversations per run — resume is automatic
+via staged files and the ledger (no offset checkpoint):
+
+```bash
+uv run --extra web python -m mictlan.stagers.fetch_chatgpt_web --backfill --dry-run
+uv run --extra web python -m mictlan.stagers.fetch_chatgpt_web --backfill --batch-size 100
+uv run --extra web python -m mictlan.stagers.fetch_chatgpt_web --backfill --include-archived --include-starred
+```
+
+Optional: `--max-detail-attempts N` caps detail fetches per run (default `3×` batch size).
+
+Re-run the backfill command until `remaining_candidates_lower_bound=0`. Trivial
+conversations are recorded in `_terminal_skip.json` (underscore-prefixed, ignored
+by orchestrate) so they are not detail-fetched again. Schema errors and transient
+fetch failures remain retryable and still count toward
+`remaining_candidates_lower_bound`. Detail API work per run is capped by
+`--max-detail-attempts` (default 3× `--batch-size`); only successful stages consume
+the batch allowance.
+
+**Limitation:** The collector ingests standard sidebar conversations only.
+Conversations scoped inside ChatGPT Projects are not collected yet — the web
+app routes those through separate project-specific API endpoints, which this
+collector does not call.
 
 ## Status
 
