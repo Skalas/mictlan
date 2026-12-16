@@ -24,12 +24,12 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from pydantic import ValidationError
 
 from .analyzer import Append, GraphUpdate
-from .proposals import ResolvedBacklog, SearchFn, resolve_nodes
+from .proposals import ResolvedBacklog, SearchFn, resolve_nodes, resolve_slug
 from .schema import DreamProposal, SectionAppend
 
 # Extract (source, shortid) from a "<!-- src:<source>:<shortid> -->" marker.
@@ -66,6 +66,8 @@ class DrainResult:
     errors: list[str] = field(default_factory=list)
     processed_paths: list[Path] = field(default_factory=list)
     rejected_paths: list[Path] = field(default_factory=list)
+    # "alias -> slug" per append routed through an alias, for the journal.
+    redirected: list[str] = field(default_factory=list)
 
 
 def load_envelopes(inbox: Path, agents: set[str]) -> IngestResult:
@@ -113,23 +115,27 @@ def bridge_safe_appends(
     prop: DreamProposal,
     existing_slugs: set[str],
     is_guardrailed: GuardrailFn,
+    aliases: Optional[Mapping[str, str]] = None,
 ) -> tuple[list[Append], list[SectionAppend]]:
     """Split a producer's appends into (auto-applyable, held-for-review).
 
     Safe iff durable, no guardrail (envelope flag OR policy match), and the target
-    note already exists. Everything else is held so the human decides.
+    resolves to an existing note by slug or unique alias. Everything else is held
+    so the human decides. The policy is checked against the slug as sent AND as
+    resolved, so an alias can't smuggle content past a guardrail.
     """
     applied: list[Append] = []
     held: list[SectionAppend] = []
     fallback_source = prop.agent.lower().replace(" ", "-")
     for a in prop.appends:
-        safe = (
-            a.durable
-            and not a.guardrail_hit
-            and not is_guardrailed(a.target_slug)
-            and a.target_slug in existing_slugs
-        )
-        if not safe:
+        target = resolve_slug(a.target_slug, existing_slugs, aliases or {})
+        if (
+            target is None
+            or not a.durable
+            or a.guardrail_hit
+            or is_guardrailed(a.target_slug)
+            or is_guardrailed(target)
+        ):
             held.append(a)
             continue
         # When the marker has no parseable src:X:Y, fall back to a content hash
@@ -137,13 +143,20 @@ def bridge_safe_appends(
         # on the same day don't collide on the idempotency key and drop one.
         content_hash = hashlib.sha1(a.content.encode("utf-8")).hexdigest()[:8]
         source, source_id = _split_marker(a.source_marker, fallback_source, content_hash)
+        redirected = target != a.target_slug
+        if redirected:
+            # Hermes' marker is per DATE, so the target may already carry it from
+            # its own append that day; without a distinct id this one would be
+            # dropped as a duplicate.
+            source_id = f"{source_id}-{a.target_slug}"
         applied.append(
             Append(
-                target_slug=a.target_slug,
+                target_slug=target,
                 section_date=a.section_date.isoformat(),
                 content=a.content,
                 source=source,
                 source_id=source_id,
+                requested_slug=a.target_slug if redirected else "",
             )
         )
     return applied, held
@@ -155,16 +168,19 @@ def drain(
     existing_slugs: set[str],
     is_guardrailed: GuardrailFn,
     search: Optional[SearchFn] = None,
+    aliases: Optional[Mapping[str, str]] = None,
 ) -> DrainResult:
     """Validate + bridge + resolve every envelope in the sink into one result."""
     ingest = load_envelopes(inbox, agents)
     all_appends: list[Append] = []
     held: list[SectionAppend] = []
     for prop in ingest.proposals:
-        applied, prop_held = bridge_safe_appends(prop, existing_slugs, is_guardrailed)
+        applied, prop_held = bridge_safe_appends(
+            prop, existing_slugs, is_guardrailed, aliases
+        )
         all_appends.extend(applied)
         held.extend(prop_held)
-    backlog = resolve_nodes(ingest.proposals, existing_slugs, search=search)
+    backlog = resolve_nodes(ingest.proposals, existing_slugs, search=search, aliases=aliases)
     return DrainResult(
         graph_update=GraphUpdate(appends=all_appends),
         held=held,
@@ -172,6 +188,9 @@ def drain(
         errors=ingest.errors,
         processed_paths=ingest.paths,
         rejected_paths=ingest.rejected_paths,
+        redirected=[
+            f"{a.requested_slug} -> {a.target_slug}" for a in all_appends if a.requested_slug
+        ],
     )
 
 
@@ -291,12 +310,14 @@ def _main(argv: list[str] | None = None) -> int:
         agents=set(pol.agents),
         existing_slugs=analyzer.list_existing_slugs(),
         is_guardrailed=pol.is_guardrailed,
+        aliases=analyzer.unique_aliases(analyzer.NOTES),
         search=None,  # headless: no semantic backend → nodes go to review, never auto-create
     )
 
     summary = {
         "envelopes_errors": result.errors,
         "safe_appends": len(result.graph_update.appends),
+        "redirected_by_alias": result.redirected,
         "held_for_review": len(result.held),
         "backlog": result.backlog.summary() if result.backlog else {},
     }

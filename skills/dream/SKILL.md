@@ -207,7 +207,7 @@ Set frontmatter `status: archived` on each ephemeral conversation file via direc
 Producers (today: Hermes) don't write `notes/` directly — they drop a
 `DreamProposal` envelope into the sink (`_system/ingestion/inbox/`, policy §4).
 Drain it: validate each envelope, auto-apply its **safe** appends (durable,
-non-guardrailed, target exists — idempotent by the `<!-- src:… -->` marker, so a
+non-guardrailed, target resolves to a note by slug or unique alias — idempotent by the `<!-- src:… -->` marker, so a
 re-run or the interim double-write can't double-apply), and route the rest to the
 approval gate.
 
@@ -218,7 +218,8 @@ uv run --project ~/github/skalas/mictlan python -m mictlan.inbox            # dr
 uv run --project ~/github/skalas/mictlan python -m mictlan.inbox --confirm  # apply safe appends
 ```
 
-The JSON summary reports `safe_appends`, `held_for_review`, `backlog`, and any
+The JSON summary reports `safe_appends`, `redirected_by_alias` (list these in the
+journal: each was filed under a different note than Hermes named), `held_for_review`, `backlog`, and any
 `envelopes_errors` (malformed / schema-invalid / unregistered-agent — each skipped,
 never fatal). Fold `held_for_review` and `backlog` into the dream journal (Step 7)
 and the approval gate (Step 6.5) alongside Claude Code's own REM output. Record
@@ -257,7 +258,12 @@ all journal history, not just tonight's — so you approve it all in one place.
    This walks all `dreams/*.md`, harvests candidate slugs from `Held for review`
    + `Proposed new note stubs`, and removes any that now resolve to a note
    (direct slug, de-hyphenated, or `<slug>-cafe` alias). Output is JSON:
-   `{pending_count, pending: [{slug, type, times_seen, first_seen, last_seen}]}`.
+   `{pending_count, pending: [{slug, type, times_seen, first_seen, last_seen}],
+   held_count, held: [{id, slug, date, resolves_to, durable, guardrail_hit, file, preview}]}`.
+
+   `held` is every sink append still waiting for a decision, from all
+   `held-<date>.json` files. **Headless runs must report `held_count` in the
+   journal Summary** even though they skip the rest of this step.
 
 2. Present the list to the user as a single batch, highest `times_seen` first.
    For each candidate, offer: **create** (new stub) · **fold** (into an existing
@@ -271,6 +277,10 @@ all journal history, not just tonight's — so you approve it all in one place.
      entities. Ground the summary in actual vault mentions — never fabricate.
    - **fold** → append a dated H2 section to the chosen existing note, bump `updated:`.
    - **reject** / **defer** → no write; record the disposition in the journal.
+   - For a `held` item, also record the outcome in its `file` under a top-level
+     `dispositions` object, keyed by the item's `id`:
+     `"dispositions": {"<id>": "folded into atlas-core"}`. Without that entry it
+     stays pending. Leave deferred items out.
 
 4. After any writes, run `uv run --project ~/github/skalas/mictlan python -m mictlan.reindex` once (Step 8 can be skipped
    if this already ran it).
