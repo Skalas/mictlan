@@ -27,10 +27,12 @@ from mictlan.stagers import fetch_chatgpt_web as mod
 
 def _foreign_uid_stat(target: Path, foreign_uid: int = 99_999):
     real_stat = os.stat
+    # realpath, not Path.resolve(): on Python 3.11 resolve() calls os.stat and recurses.
+    target_path = os.path.realpath(target)
 
     def fake_stat(p, *args, **kwargs):
         st = real_stat(p, *args, **kwargs)
-        if Path(p).resolve() == target.resolve():
+        if os.path.realpath(p) == target_path:
             return os.stat_result(
                 (
                     st.st_mode,
