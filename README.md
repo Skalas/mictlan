@@ -48,7 +48,7 @@ mictlan/                 the engine — generic, installed once
 ├─ analyzer.py            vault I/O + idempotent apply path + digest prompts
 ├─ orchestrate.py        prepare / apply proposals
 ├─ lint.py               proposal lint (wikilink resolvability, dating)
-├─ pending.py            aggregate still-pending proposals across journals
+├─ pending.py            aggregate still-pending proposals (journals) + held appends (sink)
 ├─ reindex.py            regenerate MOCs + sync frontmatter links:
 ├─ validate.py           schema conformance
 └─ stagers/              one per source (claude_code, claude_web, cursor, codex_code, chatgpt_web, …)
@@ -62,7 +62,7 @@ docs/adr/                  decision records
 tests/
 ```
 
-**One model across all dreamers:** `gemini-3.5-flash`, used exclusively by Hermes
+**One model across all dreamers:** `gemini-3.8-flash`, used exclusively by Hermes
 and Claude Code. (OpenClaw/Nico was retired 2026-06-27; the fleet is now those two.)
 
 ## Governance stays in the vault

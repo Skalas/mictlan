@@ -1,16 +1,29 @@
 ---
 name: dream
-description: "Run the Mictlan dream cycle: stage Claude Code, Claude web, Cursor, Codex, and ChatGPT conversations; apply safe appends; propose connections; and write a dream journal. Use when the user invokes /dream in Claude Code, $dream in Codex, or asks to run the nightly consolidation pass. Supports interactive and headless launchd execution."
+description: "Run the Mictlan dream cycle: stage Claude Code, Claude web, Cursor, Codex, and ChatGPT conversations; apply safe appends; propose connections; and write a dream journal. Use when the user invokes /dream in Claude Code, $dream in Codex, or asks to run the nightly consolidation pass. Typed by the user it is interactive and asks for decisions; headless only under claude -p or with the headless argument."
 ---
 
 You are running the **dream cycle** — the vault's sleep-pass that turns the day's conversations into durable knowledge.
 
 This command works in two modes:
 
-- **Interactive** (user invoked `/dream` or `$dream`) — pause on risky decisions, confirm before applying.
-- **Headless** (invoked via `claude -p "/dream"` from launchd) — never pause; auto-apply what's safe, park risky decisions in the dream journal for morning review.
+- **Interactive** (the default: the user invoked `/dream` or `$dream`) — open with the decisions that are waiting (Step 0.5), ask about tonight's new ones at the end (Step 6.5).
+- **Headless** (`claude -p "/dream"`, or `/dream headless`) — never pause; auto-apply what's safe, park risky decisions in the dream journal for morning review.
 
-Detect mode by inspecting the conversation context: if there's no prior user turn beyond the slash invocation, treat as headless.
+Decide the mode from how the run was launched, once, before Step 0a:
+
+```bash
+case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) echo headless ;; *) echo interactive ;; esac
+```
+
+- The arguments contain `headless` → headless, whatever the command printed.
+- Otherwise use what it printed. `claude -p` reports `sdk-cli`; a terminal session reports `cli`.
+  Codex sets nothing, so it counts as interactive; an unattended Codex run must pass `headless`.
+- **Never infer headless from the conversation.** `/dream` as the first message of a
+  fresh session is the normal way the user starts it, and they are there to answer.
+- In doubt, interactive: an unanswered question costs nothing, a skipped one hides a decision.
+
+Record the result in the journal's `mode:` field.
 
 ## Trust posture (cannot violate)
 
@@ -85,7 +98,90 @@ Run these checks. If any fail, abort and write a single-line dream journal expla
    print('orphans:', sorted(orphans) if orphans else 'none')
    "
    ```
-   If orphans exist: in headless mode park as `prior_run_pending` and exit early; in interactive mode ask whether to apply (if they correspond to ledger-pending keys) or delete (if they don't).
+   Keys held on purpose are in the manifest, so they are not orphans; Step 0.5 asks about them. If orphans exist: in headless mode park as `prior_run_pending` and exit early; in interactive mode ask whether to apply (if they correspond to ledger-pending keys) or delete (if they don't).
+
+## Step 0.5: Decisions first (INTERACTIVE ONLY — the approval gate)
+
+Headless runs only *propose*; nothing they park moves until the user decides.
+Clear that backlog **before staging anything new**. This is the single
+cross-agent approval gate, and Step 6.5 reuses it for what this run parks.
+
+### 1. Collect everything that is waiting
+
+```bash
+uv run --project ~/github/skalas/mictlan python -m mictlan.pending
+cat _system/ingestion/proposed/_manifest.json
+```
+
+Three sources, all of them required:
+
+- `pending` — proposed new notes from every journal, not just the last one.
+- `held` — sink appends with no recorded disposition, from all `held-<date>.json`.
+- **Digest drafts** — manifest keys whose `proposed/<key>.json` exists. `pending`
+  does not list the ones that target an existing note, so read them here. A key
+  with no `.json` is undigested, not a decision: leave it for Step 3.
+
+A `pending` slug that a digest draft would create is one decision, not two.
+If nothing is waiting, say so in one line and go to Step 1.
+
+### 2. Do the homework before asking
+
+For each item read the full text and the target note, then settle on ONE
+recommendation with a reason. Check whether it is already covered, whether later
+events made it stale, and whether the target is the right note. Merge duplicates.
+Never ask a bare "what do I do with this?".
+
+| Action | Meaning |
+|---|---|
+| **apply** | write it as drafted to the note it names |
+| **create** | new note |
+| **fold** | into an existing note, possibly a different one |
+| **reject** | noise or already covered — name the note that covers it |
+| **defer** | keep it waiting, and say what it is waiting for |
+
+### 3. Ask
+
+Write in the user's language and in plain words: what it says, not its key or hash.
+
+**Routine items** go in numbered batches of at most 10, oldest first:
+
+| # | What it says | Recommendation | Why |
+|---|---|---|---|
+
+Close each batch with one question the user can answer in a line, such as
+"yes to all except 4". Then stop and wait for the answer. With more than one batch,
+say how many remain; the user can stop at any point and the rest stays waiting.
+
+**Sensitive items** — health, money, legal, relationships, or any guardrail hit —
+never go in a batch, and a "yes to all" never covers them. Judge by the content,
+not only by the slug: a medical detail filed under a project note is still
+sensitive. Ask one at a time, showing the exact text to be written and the target note.
+
+No answer is not approval: an item the user did not address stays waiting.
+
+### 4. Apply and record the answers
+
+Write right after each answer, so an interrupted dream loses no decision.
+
+- **create** → write `notes/<slug>.md` with full frontmatter per the doctrine
+  (`get_doctrine()`): `id`, `type`, `created`/`updated` = today, `status: active`,
+  a 2–4 sentence grounded evergreen summary, and `[[wikilinks]]` to related
+  entities. Ground the summary in actual vault mentions — never fabricate.
+- **apply** / **fold** → append a dated H2 section to the note, keeping the
+  `<!-- src:… -->` marker; bump `updated:`.
+- **reject** / **defer** → no write to `notes/`.
+
+Then close the item where it lives, or it comes back next time:
+
+- `pending` → its line in the journal's `## Backlog review` (Step 7 format).
+- `held` → in its `file`, under a top-level `dispositions` object keyed by the
+  item's `id`: `"dispositions": {"<id>": "folded into atlas-core"}`.
+- Digest draft → edit the draft if the user changed it, then
+  `python -m mictlan.orchestrate apply --only "<key>"`, and again with `--confirm`.
+  To reject, or after folding it by hand, first replace the draft with
+  `{"skip_reason": "rejected", "appends": [], "creates": []}` (or `"folded"`).
+
+Leave deferred items open in all three. Keep the outcomes for the journal.
 
 ## Step 1: Stage new sources
 
@@ -140,7 +236,7 @@ The legacy export-based stager (`stage_claude_web.py --src <path>`) is still ava
 
 For first-time / bootstrap runs (backlog larger than 7 days), the user invokes `/dream` with an explicit window — e.g., "`/dream since=2026-04-01`" — and you pass that through as `--since`. Never default to "no cutoff."
 
-Capture the counts of newly-staged items per source (code, web, cursor, codex, chatgpt). If all five return zero, you can skip Steps 2–5 and jump to the REM pass (Step 6) — there may still be unlinked entities to surface from earlier appends.
+Capture the counts of newly-staged items per source (code, web, cursor, codex, chatgpt). If all five return zero, you can skip Steps 2–5 and go to the sink drain (Step 5.5), then the REM pass (Step 6) — there may still be unlinked entities to surface from earlier appends.
 
 ## Step 1.5: Archive subagent transcripts
 
@@ -236,7 +332,7 @@ Set frontmatter `status: archived` on each ephemeral conversation file via direc
 Producers (today: Hermes) don't write `notes/` directly — they drop a
 `DreamProposal` envelope into the sink (`_system/ingestion/inbox/`, policy §4).
 Drain it: validate each envelope, auto-apply its **safe** appends (durable,
-non-guardrailed, target exists — idempotent by the `<!-- src:… -->` marker, so a
+non-guardrailed, target resolves to a note by slug or unique alias — idempotent by the `<!-- src:… -->` marker, so a
 re-run or the interim double-write can't double-apply), and route the rest to the
 approval gate.
 
@@ -247,7 +343,8 @@ uv run --project ~/github/skalas/mictlan python -m mictlan.inbox            # dr
 uv run --project ~/github/skalas/mictlan python -m mictlan.inbox --confirm  # apply safe appends
 ```
 
-The JSON summary reports `safe_appends`, `held_for_review`, `backlog`, and any
+The JSON summary reports `safe_appends`, `redirected_by_alias` (list these in the
+journal: each was filed under a different note than Hermes named), `held_for_review`, `backlog`, and any
 `envelopes_errors` (malformed / schema-invalid / unregistered-agent — each skipped,
 never fatal). Fold `held_for_review` and `backlog` into the dream journal (Step 7)
 and the approval gate (Step 6.5) alongside Claude Code's own REM output. Record
@@ -269,47 +366,19 @@ Collect candidates as two lists: `proposed_links` and `proposed_new_notes`. Do n
 
 **v1 limitation worth flagging in the journal**: this pass uses keyword matching. Connections that need semantic understanding (e.g., "Diego's new responsibilities sound adjacent to project X even though they share no keywords") will be missed until the vector DB lands.
 
-## Step 6.5: Backlog review (INTERACTIVE ONLY — the approval gate)
+## Step 6.5: Tonight's decisions (INTERACTIVE ONLY)
 
-Headless dream can only *propose* new nodes (Step 0a trust posture); it never
-creates them. Without a recurring human pass, those proposals pile up unactioned
-in old journals forever. This step is that pass — **run it only in interactive
-mode** (headless skips it entirely and keeps parking).
+Run the decision gate from Step 0.5 again, now for what **this run** parked:
+risky digest proposals (Step 3), sink appends held by the drain (Step 5.5), and
+REM candidates (Step 6). Do not re-ask anything answered or deferred in Step 0.5.
+If nothing new was parked, say so in one line and move on.
 
-It surfaces the FULL accumulated backlog — every still-pending proposal across
-all journal history, not just tonight's — so you approve it all in one place.
+After any writes in either round, run
+`uv run --project ~/github/skalas/mictlan python -m mictlan.reindex` once (Step 8
+can be skipped if this already ran it).
 
-1. Aggregate every pending proposal (drops anything already covered by a real note):
-   ```bash
-   uv run --project ~/github/skalas/mictlan python -m mictlan.pending
-   ```
-   This walks all `dreams/*.md`, harvests candidate slugs from `Held for review`
-   + `Proposed new note stubs`, and removes any that now resolve to a note
-   (direct slug, de-hyphenated, or `<slug>-cafe` alias). Output is JSON:
-   `{pending_count, pending: [{slug, type, times_seen, first_seen, last_seen}]}`.
-
-2. Present the list to the user as a single batch, highest `times_seen` first.
-   For each candidate, offer: **create** (new stub) · **fold** (into an existing
-   note as a section) · **reject** (it's covered/noise — note which existing note
-   covers it) · **defer** (still a watch-item, leave it).
-
-3. Apply the user's decisions:
-   - **create** → write `notes/<slug>.md` with full frontmatter per the doctrine
-     (`get_doctrine()`): `id`, `type`, `created`/`updated` = today, `status: active`,
-     a 2–4 sentence grounded evergreen summary, and `[[wikilinks]]` to related
-     entities. Ground the summary in actual vault mentions — never fabricate.
-   - **fold** → append a dated H2 section to the chosen existing note, bump `updated:`.
-   - **reject** / **defer** → no write; record the disposition in the journal.
-
-4. After any writes, run `uv run --project ~/github/skalas/mictlan python -m mictlan.reindex` once (Step 8 can be skipped
-   if this already ran it).
-
-5. Once the other agents' shims land on the Mac Mini, their proposal surfaces
-   join here too — this step is the single cross-agent approval gate, by design
-   replacing any separate weekly review.
-
-Record the outcome in the journal (Step 7) under a new `## Backlog review`
-section: how many were pending, and the create/fold/reject/defer disposition of each.
+Headless skips the questions, but **must report the waiting total in the journal
+Summary** (`Waiting for a decision`), counted as in Step 0.5.
 
 ## Step 6.6: Graph health check (compaction + hygiene trigger)
 
@@ -353,6 +422,8 @@ mode: interactive | headless
 - Durable: <N>, ephemeral: <N>, uncertain: <N>
 - Auto-applied appends: <N>
 - Held for review: <N>
+- Asked: <N>, answered: <N>
+- Waiting for a decision: <N> (new notes <N>, sink <N>, digest drafts <N>)
 - Errors: <N>
 - Graph health: <summary line from _index/health.md>
 
@@ -372,7 +443,7 @@ For each risky proposal:
   - Decision needed: apply | edit | reject
 
 ## Backlog review (interactive only)
-Pending at start: <N>. For each candidate decided this pass:
+Pending at start: <N>. One line per item decided in Step 0.5 or Step 6.5 (`applied` goes down as `folded into`):
 - `<slug>` (seen <N>× since <date>) → created [[<slug>]] | folded into [[<note>]] | rejected (covered by [[<note>]]) | deferred
 
 ## Proposed new links (REM)
@@ -417,7 +488,16 @@ In **headless mode, do NOT commit.** The morning review is when commit decisions
 
 ## Step 10: Exit summary
 
-Print a one-line summary to stdout (matters for launchd's StandardOutPath log):
+**Interactive** — close with a short plain-language recap in the user's language:
+
+- **Saved:** what went into which notes, grouped, not one line per append.
+- **You decided:** how many items, and anything notable.
+- **Still open:** every deferred or unanswered item and what it is waiting for,
+  plus open matters in the notes touched today (sections marked as open, such as
+  a "Asunto abierto"). Say "nothing" if there is nothing.
+- **Failed or skipped:** sources that did not run. Omit if none.
+
+**Both modes** — end with the one-line summary (a scheduler's log relies on it):
 
 ```
 DREAM <YYYY-MM-DD>: staged=<N>, durable=<N>, applied=<N>, held=<N>, errors=<N> → dreams/<date>.md

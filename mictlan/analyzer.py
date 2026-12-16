@@ -71,6 +71,7 @@ class Append:
     source: str
     source_id: str
     heading_slug: str = ""
+    requested_slug: str = ""  # what the producer asked for, when an alias redirected it
 
 
 @dataclass
@@ -185,8 +186,9 @@ def sanitize_wikilinks(text: str) -> str:
 
 def has_source_hash(body: str, source: str, source_id: str) -> bool:
     """True if a dated H2 with the given source hash already exists in the body."""
-    target = f"src:{source}:{source_id}"
-    return target in body
+    # Whole-token match: "2026-12-14" must not match inside "2026-12-14-nimbus".
+    marker = re.escape(f"src:{source}:{source_id}")
+    return re.search(rf"{marker}(?=-->|[^\w.-]|$)", body) is not None
 
 
 def append_dated_section(body: str, section_date: str, content: str, source: str, source_id: str, heading_slug: str = "") -> str:
@@ -623,3 +625,19 @@ def list_existing_aliases() -> dict[str, str]:
                     out[a.lower()] = p.stem
             out[p.stem.replace("-", " ")] = p.stem
     return out
+
+
+def unique_aliases(notes_dir: Path) -> dict[str, str]:
+    """alias -> slug for aliases claimed by exactly ONE note.
+
+    Used for routing writes, so an alias shared by two notes is left out: guessing
+    between them would file content in the wrong note.
+    """
+    owners: dict[str, set[str]] = {}
+    for p in sorted(notes_dir.glob("*.md")):
+        loaded = load_note(p)
+        if not loaded:
+            continue
+        for alias in loaded[0].get("aliases") or []:
+            owners.setdefault(str(alias).lower(), set()).add(p.stem)
+    return {alias: next(iter(slugs)) for alias, slugs in owners.items() if len(slugs) == 1}

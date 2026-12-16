@@ -22,7 +22,7 @@ The semantic backend is injected (``SearchFn``) so this works in both contexts:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Iterable, Optional
+from typing import Callable, Iterable, Mapping, Optional
 
 from .schema import DreamProposal, NodeProposal
 
@@ -50,14 +50,27 @@ class ResolvedBacklog:
         }
 
 
+def resolve_slug(
+    slug: str, existing_slugs: set[str], aliases: Mapping[str, str]
+) -> Optional[str]:
+    """Existing note a producer's slug refers to: exact slug first, then alias."""
+    if slug in existing_slugs:
+        return slug
+    return aliases.get(slug.lower())
+
+
 def _exact_slug_match(
-    node: NodeProposal, existing_slugs: set[str], dehyphenated: dict[str, str]
+    node: NodeProposal,
+    existing_slugs: set[str],
+    dehyphenated: dict[str, str],
+    aliases: Mapping[str, str],
 ) -> Optional[str]:
     """Match a proposed slug against existing ones, hyphen-insensitively in BOTH
     directions: proposal "saludmental" folds into existing "salud-mental" and
     vice versa (same bidirectional rule as pending.is_covered)."""
-    if node.slug in existing_slugs:
-        return node.slug
+    hit = resolve_slug(node.slug, existing_slugs, aliases)
+    if hit:
+        return hit
     return dehyphenated.get(node.slug.replace("-", ""))
 
 
@@ -66,6 +79,7 @@ def resolve_nodes(
     existing_slugs: set[str],
     search: Optional[SearchFn] = None,
     threshold: float = DEFAULT_SEMANTIC_THRESHOLD,
+    aliases: Optional[Mapping[str, str]] = None,
 ) -> ResolvedBacklog:
     """Reconcile proposed nodes from ALL agents into one deduped backlog.
 
@@ -75,6 +89,7 @@ def resolve_nodes(
         search: semantic backend (brain-MCP). If None, only keyword dedup runs
             and uncertain cases go to ``review`` rather than silently creating.
         threshold: semantic score above which a hit is treated as the same entity.
+        aliases: lowercase alias -> slug (see ``analyzer.unique_aliases``).
     """
     backlog = ResolvedBacklog()
     dehyphenated = {s.replace("-", ""): s for s in existing_slugs}
@@ -89,7 +104,7 @@ def resolve_nodes(
                 merged[node.slug] = node.model_copy(deep=True)
 
     for node in merged.values():
-        hit = _exact_slug_match(node, existing_slugs, dehyphenated)
+        hit = _exact_slug_match(node, existing_slugs, dehyphenated, aliases or {})
         if hit:
             node.resolves_to_existing = hit
             node.resolution_confidence = "high"

@@ -13,7 +13,7 @@ dependencies = [
 
 [project.optional-dependencies]
 web = ["playwright>=1.44"]
-dev = ["pytest>=8.0", "mypy>=1.10", "ruff>=0.5", "types-PyYAML", "types-jsonschema"]
+dev = ["mictlan[web]", "pytest>=8.0", "mypy>=1.10", "ruff>=0.5", "types-PyYAML", "types-jsonschema"]
 
 [build-system]
 requires = ["hatchling"]
