@@ -1,0 +1,102 @@
+{
+  "conversation_id": "abcd1234-5678-90ab-cdef-abcdefabcdef",
+  "title": "Hidden plumbing conversation",
+  "create_time": 1717200000.0,
+  "update_time": 1717203600.0,
+  "current_node": "assistant-3",
+  "mapping": {
+    "root": {
+      "id": "root",
+      "parent": null,
+      "children": ["user-1"],
+      "message": {
+        "id": "root",
+        "author": {"role": "system"},
+        "content": {"content_type": "text", "parts": [""]},
+        "create_time": 1717200000.0
+      }
+    },
+    "user-1": {
+      "id": "user-1",
+      "parent": "root",
+      "children": ["assistant-hidden"],
+      "message": {
+        "id": "user-1",
+        "author": {"role": "user"},
+        "content": {"content_type": "text", "parts": ["First visible user question about ingestion safety and ledger idempotency for chatgpt-web?"]},
+        "create_time": 1717200100.0
+      }
+    },
+    "assistant-hidden": {
+      "id": "assistant-hidden",
+      "parent": "user-1",
+      "children": ["assistant-visible"],
+      "message": {
+        "id": "assistant-hidden",
+        "author": {"role": "assistant"},
+        "recipient": "tool:web",
+        "content": {"content_type": "code", "parts": ["hidden tool plumbing must not stage"]},
+        "metadata": {"is_visually_hidden_from_conversation": true},
+        "create_time": 1717200200.0
+      }
+    },
+    "assistant-visible": {
+      "id": "assistant-visible",
+      "parent": "assistant-hidden",
+      "children": ["user-2"],
+      "message": {
+        "id": "assistant-visible",
+        "author": {"role": "assistant"},
+        "recipient": "all",
+        "content": {"content_type": "text", "parts": ["Visible assistant answer about safe ingestion, schema validation, and fail-closed staging behavior."]},
+        "create_time": 1717200300.0
+      }
+    },
+    "user-2": {
+      "id": "user-2",
+      "parent": "assistant-visible",
+      "children": ["assistant-2"],
+      "message": {
+        "id": "user-2",
+        "author": {"role": "user"},
+        "content": {"content_type": "text", "parts": ["Second user follow-up on metadata handling for hidden messages and non-visible recipients?"]},
+        "create_time": 1717200400.0
+      }
+    },
+    "assistant-2": {
+      "id": "assistant-2",
+      "parent": "user-2",
+      "children": ["user-3"],
+      "message": {
+        "id": "assistant-2",
+        "author": {"role": "assistant"},
+        "recipient": "all",
+        "content": {"content_type": "text", "parts": ["Record hidden counts without staging hidden text, tool plumbing, or browsing payloads."]},
+        "create_time": 1717200500.0
+      }
+    },
+    "user-3": {
+      "id": "user-3",
+      "parent": "assistant-2",
+      "children": ["assistant-3"],
+      "message": {
+        "id": "user-3",
+        "author": {"role": "user"},
+        "content": {"content_type": "text", "parts": ["Third user question on cycle safety and parent-walk termination guarantees?"]},
+        "create_time": 1717200600.0
+      }
+    },
+    "assistant-3": {
+      "id": "assistant-3",
+      "parent": "user-3",
+      "children": [],
+      "message": {
+        "id": "assistant-3",
+        "author": {"role": "assistant"},
+        "recipient": "all",
+        "content": {"content_type": "text", "parts": ["Fail closed when mapping graphs contain cycles instead of looping forever."]},
+        "create_time": 1717200700.0
+      }
+    }
+  }
+}

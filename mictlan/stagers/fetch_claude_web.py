@@ -57,14 +57,14 @@ API_BASE = f"{BASE_URL}/api"
 PAGE_SIZE = 20
 
 
-def save_cookies(cookies: list[dict]) -> None:
+def save_cookies(cookies: list[Any]) -> None:
     COOKIE_PATH.parent.mkdir(parents=True, exist_ok=True)
     COOKIE_PATH.write_text(json.dumps(cookies, indent=2), encoding="utf-8")
     # Live claude.ai session cookies: owner-only, never world-readable.
     os.chmod(COOKIE_PATH, 0o600)
 
 
-def load_cookies() -> list[dict] | None:
+def load_cookies() -> list[Any] | None:
     if not COOKIE_PATH.exists():
         return None
     try:
@@ -76,7 +76,7 @@ def load_cookies() -> list[dict] | None:
         return None
 
 
-def playwright_login() -> list[dict]:
+def playwright_login() -> list[Any]:
     from playwright.sync_api import sync_playwright
 
     BROWSER_DATA.mkdir(parents=True, exist_ok=True)
@@ -102,7 +102,7 @@ def playwright_login() -> list[dict]:
 
         cookies = context.cookies()
         save_cookies(cookies)
-        print(f"Saved {len(cookies)} cookies to {COOKIE_PATH.relative_to(VAULT)}")
+        print(f"Saved {len(cookies)} cookies to {COOKIE_PATH}")
 
         context.close()
 

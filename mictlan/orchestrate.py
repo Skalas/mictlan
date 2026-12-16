@@ -57,7 +57,13 @@ def _bind_analyzer_to_vault(vault: Path) -> None:
 
 def staging_dirs(vault: Path) -> list[Path]:
     base = vault / "_system" / "ingestion" / "staging"
-    return [base / "claude-web", base / "claude-code", base / "cursor-code"]
+    return [
+        base / "claude-web",
+        base / "claude-code",
+        base / "cursor-code",
+        base / "codex-code",
+        base / "chatgpt-web",
+    ]
 
 
 def proposed_dir(vault: Path) -> Path:
@@ -89,6 +95,10 @@ def shortid(source: str, source_id: str) -> str:
         return source_id.replace("-", "")[:8]
     if source == "cursor-jsonl":
         return source_id[:8]
+    if source == "codex-jsonl":
+        return source_id.replace("-", "")[:8]
+    if source == "chatgpt-web":
+        return source_id.replace("-", "")[:8]
     return source_id[:8]
 
 
@@ -421,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
     sp_prepare.add_argument("--limit", type=int, default=1)
     sp_prepare.add_argument(
         "--source",
-        choices=["claude-web", "claude-code", "cursor-code"],
+        choices=["claude-web", "claude-code", "cursor-code", "codex-code", "chatgpt-web"],
         default=None,
     )
     sp_prepare.set_defaults(func=cmd_prepare)

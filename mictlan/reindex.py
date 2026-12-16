@@ -22,6 +22,7 @@ INDEX = VAULT / "_index"
 STALE_AFTER_DAYS = 30
 # Notes with at least this many dated append sections are compaction candidates.
 COMPACTION_APPEND_THRESHOLD = 10
+PREVIEW_CHAR_LIMIT = 4500
 DATED_SECTION_RE = re.compile(r"^#{2,3} \d{4}-\d{2}-\d{2}", re.MULTILINE)
 # Catalog kinds live on shelves and are indexed in library.md / gtd.md,
 # not in the concept MOCs.
@@ -102,11 +103,17 @@ def collect() -> list[dict]:
         loaded = load_note(p)
         if not loaded:
             continue
-        fm, _ = loaded
+        fm, body = loaded
         fm["_path"] = str(p.relative_to(VAULT))
+        fm["_appends"] = len(DATED_SECTION_RE.findall(body))
+        fm["_preview"] = _preview_body(body)
         fm.setdefault("id", p.stem)
         notes.append(fm)
     return notes
+
+
+def _preview_body(body: str) -> str:
+    return body.strip()[:PREVIEW_CHAR_LIMIT]
 
 
 def render_people(notes: list[dict]) -> str:
@@ -317,6 +324,8 @@ def render_tags(notes: list[dict]) -> str:
 def main() -> int:
     outgoing = sync_links()
     notes = collect()
+    from mictlan.graph_viz import export_graph
+
     (INDEX / "people.md").write_text(render_people(notes), encoding="utf-8")
     (INDEX / "projects.md").write_text(render_projects(notes), encoding="utf-8")
     (INDEX / "topics.md").write_text(render_topics(notes), encoding="utf-8")
@@ -325,6 +334,7 @@ def main() -> int:
     (INDEX / "library.md").write_text(render_library(notes), encoding="utf-8")
     (INDEX / "gtd.md").write_text(render_gtd(notes), encoding="utf-8")
     (INDEX / "health.md").write_text(render_health(notes, outgoing), encoding="utf-8")
+    export_graph(notes, outgoing, INDEX / "graph-viz", vault_name=VAULT.name)
     print(f"reindexed {len(notes)} notes")
     return 0
 
